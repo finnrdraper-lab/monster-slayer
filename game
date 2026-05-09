@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mythic Shooter</title>
+    <style>
+        body { margin: 0; background: #1a1a1a; color: white; font-family: sans-serif; overflow: hidden; }
+        canvas { display: block; background: #000; }
+        #ui {
+            position: absolute; top: 10px; left: 10px; pointer-events: none;
+            text-shadow: 2px 2px #000;
+        }
+        #kill-bar-container {
+            width: 200px; height: 20px; background: #333; border: 2px solid #fff;
+            margin-top: 5px; transition: width 0.3s ease;
+        }
+        #kill-bar { width: 0%; height: 100%; background: #00ff00; transition: width 0.1s; }
+        .msg { color: #f1c40f; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div>Level: <span id="lvl">1</span></div>
+    <div>Kills: <span id="kills">0</span></div>
+    <div id="kill-bar-container">
+        <div id="kill-bar"></div>
+    </div>
+    <div id="upgrade-msg" class="msg"></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// Game State
+let player = { x: canvas.width/2, y: canvas.height/2, r: 15, color: '#3498db', speed: 5 };
+let projectiles = [];
+let enemies = [];
+let particles = [];
+let kills = 0;
+let level = 1;
+let killsToUpgrade = 10;
+let fireRate = 300; // ms
+let lastFire = 0;
+
+// Update UI
+function updateUI() {
+    document.getElementById('kills').innerText = kills;
+    document.getElementById('lvl').innerText = level;
+    let progress = (kills % killsToUpgrade) / killsToUpgrade * 100;
+    document.getElementById('kill-bar').style.width = progress + '%';
+}
+
+// Enemy Types
+const enemyTypes = [
+    { name: 'Goblin', color: '#2ecc71', speed: 1.5, r: 10 },
+    { name: 'Orc', color: '#d35400', speed: 1, r: 20 },
+    { name: 'Wraith', color: '#9b59b6', speed: 2.5, r: 12 },
+    { name: 'Dragon', color: '#e74c3c', speed: 0.8, r: 40 }
+];
+
+function spawnEnemy() {
+    let type = enemyTypes[Math.floor(Math.random() * Math.min(level, enemyTypes.length))];
+    let x, y;
+    if (Math.random() < 0.5) {
+        x = Math.random() < 0.5 ? 0 : canvas.width;
+        y = Math.random() * canvas.height;
+    } else {
+        x = Math.random() * canvas.width;
+        y = Math.random() < 0.5 ? 0 : canvas.height;
+    }
+    enemies.push({ ...type, x, y });
+}
+
+// Controls
+let mouse = { x: 0, y: 0 };
+window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('mousedown', () => isShooting = true);
+window.addEventListener('mouseup', () => isShooting = false);
+let isShooting = false;
+
+function shoot() {
+    let now = Date.now();
+    if (now - lastFire > fireRate) {
+        let angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+        projectiles.push({ x: player.x, y: player.y, vx: Math.cos(angle) * 7, vy: Math.sin(angle) * 7 });
+        lastFire = now;
+    }
+}
+
+function handleUpgrades() {
+    level++;
+    killsToUpgrade += 5; // Kill meter gets bigger (requires more kills)
+    document.getElementById('kill-bar-container').style.width = (200 + (level * 20)) + 'px';
+    fireRate = Math.max(100, fireRate - 40); // Faster shooting
+    
+    let msg = document.getElementById('upgrade-msg');
+    msg.innerText = "POWER UP: FIRE RATE INCREASED!";
+    setTimeout(() => msg.innerText = "", 2000);
+}
+
+function animate() {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)'; // Motion blur
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw Player
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.r, 0, Math.PI*2);
+    ctx.fillStyle = player.color;
+    ctx.fill();
+
+    if (isShooting) shoot();
+
+    // Projectiles
+    projectiles.forEach((p, pi) => {
+        p.x += p.vx; p.y += p.vy;
+        ctx.fillStyle = 'yellow';
+        ctx.fillRect(p.x, p.y, 5, 5);
+        if(p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) projectiles.splice(pi, 1);
+    });
+
+    // Enemies
+    enemies.forEach((en, ei) => {
+        let angle = Math.atan2(player.y - en.y, player.x - en.x);
+        en.x += Math.cos(angle) * en.speed;
+        en.y += Math.sin(angle) * en.speed;
+
+        ctx.beginPath();
+        ctx.arc(en.x, en.y, en.r, 0, Math.PI*2);
+        ctx.fillStyle = en.color;
+        ctx.fill();
+
+        // Collision with projectile
+        projectiles.forEach((p, pi) => {
+            let dist = Math.hypot(p.x - en.x, p.y - en.y);
+            if (dist < en.r) {
+                enemies.splice(ei, 1);
+                projectiles.splice(pi, 1);
+                kills++;
+                updateUI();
+                if (kills % killsToUpgrade === 0) handleUpgrades();
+            }
+        });
+
+        // Collision with player (Reset)
+        if (Math.hypot(player.x - en.x, player.y - en.y) < player.r + en.r) {
+            alert("Game Over! Kills: " + kills);
+            location.reload();
+        }
+    });
+
+    if (Math.random() < 0.02) spawnEnemy();
+    requestAnimationFrame(animate);
+}
+
+animate();
+</script>
+</body>
+</html>
